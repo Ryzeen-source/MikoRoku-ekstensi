@@ -1,7 +1,7 @@
 // ID: ext_mikoroku
-// NAME: MikoRoku DEBUG2
+// NAME: MikoRoku DEBUG3
 // TYPE: comic
-// VERSION: 1.2.0-debug
+// VERSION: 1.3.0-debug
 // COLOR: #FF0000
 // ICON: https://mikoroku.top/favicon.ico
 // REFERER: https://mikoroku.top/
@@ -16,38 +16,41 @@ async function probe(url) {
   return await r.text();
 }
 function card(title, sub) {
-  return {
-    id: BASE + '/series/the-hero-wants-a-milf-as-a-reward',
-    title: title,
-    cover_url: 'https://mikoroku.top/favicon.ico',
-    latest_chapter: sub,
-    rating: '-', views: '-'
-  };
+  return { id: BASE + '/series/the-hero-wants-a-milf-as-a-reward', title: title,
+    cover_url: 'https://mikoroku.top/favicon.ico', latest_chapter: sub, rating: '-', views: '-' };
 }
-function uniq(arr) { return [...new Set(arr)]; }
+function count(str, word) { return (str.toLowerCase().split(word).length - 1); }
+function hosts(str) {
+  const m = str.match(/https?:\/\/[a-z0-9.-]+/gi) || [];
+  return [...new Set(m)].map(h => h.replace(/^https?:\/\//,'')).filter(h => !h.includes('mikoroku') && !h.includes('w3.org')).slice(0,4).join(' ');
+}
 
 var KonmikExtension = {
   async getList(page, query, filters) {
     if (page > 1) return { manga_list: [] };
     const home = await probe(BASE + '/');
-    const series = await probe(BASE + '/series/the-hero-wants-a-milf-as-a-reward');
     const chapter = await probe(BASE + '/manga/the-hero-wants-a-milf-as-a-reward/1');
+    const detail = await probe(BASE + '/series/the-hero-wants-a-milf-as-a-reward');
 
-    const homeSeries = uniq(home.match(/\/series\/[a-z0-9-]+/gi) || []);
-    const homeImgs = uniq(home.match(/https?:\/\/[^"'\s]+\.(?:jpe?g|png|webp)/gi) || []);
-    const chLinks = uniq(series.match(/\/manga\/[a-z0-9-]+\/[\d.]+/gi) || []);
-    const chImgs = uniq(chapter.match(/https?:\/\/[^"'\s]+\.(?:jpe?g|png|webp)/gi) || []);
-    const hasNext = home.includes('__NEXT_DATA__') ? 'NEXT' : home.includes('self.__next_f') ? 'NEXT-RSC' : 'NO-NEXT';
-    const firstImg = homeImgs[0] || '-';
-    const imgHost = firstImg.replace(/^https?:\/\//, '').split('/')[0];
+    const kw = ['firestore','firebase','supabase','apiKey'.toLowerCase(),'/api/','graphql','mongodb','pocketbase'];
+    const found = kw.filter(k => count(home + chapter, k) > 0).join(',') || 'NONE';
+
+    const chunks = [...new Set(home.match(/\/_next\/static\/chunks\/[^"']+\.js/g) || [])];
+    let chunkText = '';
+    for (const c of chunks.slice(0, 8)) {
+      try { chunkText += await probe(BASE + c); } catch(e) {}
+      if (chunkText.length > 800000) break;
+    }
+    const foundChunk = kw.filter(k => count(chunkText, k) > 0).join(',') || 'NONE';
+    const apiPaths = [...new Set(chunkText.match(/\/api\/[a-z0-9/_-]+/gi) || [])].slice(0,3).join(' ') || '-';
 
     return { manga_list: [
-      card('1 HOME series=' + homeSeries.length, homeSeries.slice(0,2).join(' ')),
-      card('2 HOME img=' + homeImgs.length, imgHost),
-      card('3 ' + hasNext, 'len=' + home.length),
-      card('4 DETAIL ch=' + chLinks.length, chLinks.slice(0,2).join(' ')),
-      card('5 CHAPTER img=' + chImgs.length, (chImgs[0] || '-').slice(0,60)),
-      card('6 DETAIL len=' + series.length, 'chapterLen=' + chapter.length)
+      card('1 KW ' + found, 'home+chapter'),
+      card('2 CHUNK ' + chunks.length, 'len=' + chunkText.length),
+      card('3 KWJS ' + foundChunk, apiPaths),
+      card('4 HOST ' + hosts(chunkText).split(' ')[0], hosts(chunkText)),
+      card('5 CHHOST ' + hosts(chapter).split(' ')[0], hosts(chapter)),
+      card('6 DETHOST ' + hosts(detail).split(' ')[0], hosts(detail))
     ]};
   },
   async getDetail(slug) {
