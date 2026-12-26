@@ -90,7 +90,10 @@ var KonmikExtension = {
         if (!seen[c.num]) { seen[c.num] = 1; delete c.num; uniqCh.push(c); }
       });
       return { title: title, cover_url: cover,
-        description: d ? clean(d[1]) : 'Tidak ada deskripsi.',
+        description: 'LEN=' + html.length
+    + ' manga=' + (html.match(/manga/gi) || []).length
+    + ' chapter=' + (html.match(/chapter/gi) || []).length
+    + ' href=' + (html.match(/href="[^"]+"/gi) || []).slice(0, 15).join(' | '),
         author: '-', artist: '-', rating: '-', views: '-',
         genres: [], chapters: uniqCh };
     });
