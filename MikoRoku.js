@@ -1,7 +1,7 @@
-// ID: ext_mikoroku5
-// NAME: MikoRoku DEBUG5
+// ID: ext_mikoroku6
+// NAME: MikoRoku DEBUG6
 // TYPE: comic
-// VERSION: 1.5.0-debug
+// VERSION: 1.6.0-debug
 // COLOR: #FF0000
 // ICON: https://mikoroku.top/favicon.ico
 // REFERER: https://mikoroku.top/
@@ -19,27 +19,24 @@ function card(title, sub) {
   return { id: BASE + '/series/the-hero-wants-a-milf-as-a-reward', title: title,
     cover_url: 'https://mikoroku.top/favicon.ico', latest_chapter: sub, rating: '-', views: '-' };
 }
-function grab(str, key) {
-  const re = new RegExp(key + '\\\\?["\']?\\s*[:=]\\s*\\\\?["\']([^"\'\\\\]{3,80})', 'i');
-  const m = str.match(re);
-  return m ? m[1] : '-';
-}
 
 var KonmikExtension = {
   async getList(page, query, filters) {
     if (page > 1) return { manga_list: [] };
     const home = await probe(BASE + '/');
-    const detail = await probe(BASE + '/series/the-hero-wants-a-milf-as-a-reward');
-    const all = home + detail;
-    const apiKey = grab(all, 'apiKey');
-    return { manga_list: [
-      card('1 PROJ ' + grab(all, 'projectId'), 'projectId'),
-      card('2 KEY ' + apiKey.slice(0, 18), 'len=' + apiKey.length),
-      card('3 AUTH ' + grab(all, 'authDomain'), 'authDomain'),
-      card('4 BUCKET ' + grab(all, 'storageBucket'), 'storageBucket'),
-      card('5 APPID ' + grab(all, 'appId').slice(0, 22), 'appId'),
-      card('6 SENDER ' + grab(all, 'messagingSenderId'), 'senderId')
-    ]};
+    let chunks = [...new Set(home.match(/\/_next\/static\/chunks\/[^"'\s]+\.js/g) || [])];
+    // Yang paling mungkin berisi firebase/config: bukan polyfill/webpack/main framework
+    chunks = chunks.filter(c =>
+      c.indexOf('polyfill') === -1 &&
+      c.indexOf('webpack') === -1 &&
+      c.indexOf('main-app') === -1
+    );
+    const out = [card('0 TOTAL ' + chunks.length, 'chunks')];
+    chunks.slice(0, 11).forEach((c, i) => {
+      const name = c.split('/').pop();
+      out.push(card((i+1) + ' ' + name.slice(0, 24), c.slice(0, 50)));
+    });
+    return { manga_list: out };
   },
   async getDetail(slug) {
     return { title: 'DEBUG', cover_url: '', description: slug, author: '-', artist: '-', rating: '-', views: '-', genres: [], chapters: [] };
