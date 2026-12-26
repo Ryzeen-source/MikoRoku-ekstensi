@@ -1,7 +1,7 @@
 // ID: ext_mikoroku_fix
 // NAME: MikoRoku
 // TYPE: comic
-// VERSION: 2.1.1
+// VERSION: 2.1.2
 // COLOR: #7C3AED
 // ICON: https://mikoroku.top/favicon.ico
 // REFERER: https://mikoroku.top/
@@ -43,6 +43,16 @@ function uniq(arr) {
   }
   return out;
 }
+function debugSnips(html) {
+  var out = [], lower = html.toLowerCase(), idx = 0;
+  while (out.length < 6) {
+    idx = lower.indexOf('manga', idx);
+    if (idx === -1) break;
+    out.push(html.slice(Math.max(0, idx - 30), idx + 110));
+    idx += 5;
+  }
+  return out.join(' ||| ');
+}
 
 var KonmikExtension = {
   getList: function(page, query, filters) {
@@ -72,13 +82,6 @@ var KonmikExtension = {
       var title = t ? clean(t[1]) : titleFromSlug(seriesSlug);
       var og = html.match(/property="og:image"[^>]*content="([^"]+)"/i);
       var cover = og ? abs(og[1]) : '';
-      if (!cover) {
-        var imgs = html.match(/https?:\/\/[^"'\s]+\.(?:jpg|jpeg|png|webp|avif)[^"'\s]*/gi) || [];
-        for (var i = 0; i < imgs.length; i++) {
-          if (imgs[i].indexOf('favicon') === -1 && imgs[i].indexOf('logo') === -1) { cover = abs(imgs[i]); break; }
-        }
-      }
-      var d = html.match(/name="description"[^>]*content="([^"]+)"/i);
       var chapterUrls = uniq(html.match(/\/manga\/[a-z0-9-]+\/[\d.]+/gi) || []);
       var chapters = chapterUrls.map(function(u) {
         var num = parseFloat(u.split('/').pop()) || 0;
@@ -90,10 +93,7 @@ var KonmikExtension = {
         if (!seen[c.num]) { seen[c.num] = 1; delete c.num; uniqCh.push(c); }
       });
       return { title: title, cover_url: cover,
-        description: 'LEN=' + html.length
-    + ' manga=' + (html.match(/manga/gi) || []).length
-    + ' chapter=' + (html.match(/chapter/gi) || []).length
-    + ' href=' + (html.match(/href="[^"]+"/gi) || []).slice(0, 15).join(' | '),
+        description: debugSnips(html),
         author: '-', artist: '-', rating: '-', views: '-',
         genres: [], chapters: uniqCh };
     });
