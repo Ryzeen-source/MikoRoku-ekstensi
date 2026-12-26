@@ -1,5 +1,5 @@
-// ID: ext_mikoroku
-// NAME: MikoRoku DEBUG3
+// ID: ext_mikoroku3
+// NAME: MikoRoku DEBUG3b
 // TYPE: comic
 // VERSION: 1.3.0-debug
 // COLOR: #FF0000
