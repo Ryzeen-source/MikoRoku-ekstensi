@@ -1,7 +1,7 @@
-// ID: ext_mikoroku4
-// NAME: MikoRoku DEBUG4
+// ID: ext_mikoroku5
+// NAME: MikoRoku DEBUG5
 // TYPE: comic
-// VERSION: 1.4.0-debug
+// VERSION: 1.5.0-debug
 // COLOR: #FF0000
 // ICON: https://mikoroku.top/favicon.ico
 // REFERER: https://mikoroku.top/
@@ -19,15 +19,10 @@ function card(title, sub) {
   return { id: BASE + '/series/the-hero-wants-a-milf-as-a-reward', title: title,
     cover_url: 'https://mikoroku.top/favicon.ico', latest_chapter: sub, rating: '-', views: '-' };
 }
-function hosts(str) {
-  const m = str.match(/https?:\/\/[a-z0-9.-]+/gi) || [];
-  return [...new Set(m)].map(h => h.replace(/^https?:\/\//,''))
-    .filter(h => h.indexOf('mikoroku') === -1 && h.indexOf('w3.org') === -1);
-}
-function kw(str) {
-  const words = ['firestore','firebase','supabase','/api/','graphql','pocketbase','appwrite'];
-  const low = str.toLowerCase();
-  return words.filter(w => low.indexOf(w) !== -1).join(',') || 'NONE';
+function grab(str, key) {
+  const re = new RegExp(key + '\\\\?["\']?\\s*[:=]\\s*\\\\?["\']([^"\'\\\\]{3,80})', 'i');
+  const m = str.match(re);
+  return m ? m[1] : '-';
 }
 
 var KonmikExtension = {
@@ -35,15 +30,15 @@ var KonmikExtension = {
     if (page > 1) return { manga_list: [] };
     const home = await probe(BASE + '/');
     const detail = await probe(BASE + '/series/the-hero-wants-a-milf-as-a-reward');
-    const chapter = await probe(BASE + '/manga/the-hero-wants-a-milf-as-a-reward/1');
-    const hh = hosts(home), dh = hosts(detail), ch = hosts(chapter);
+    const all = home + detail;
+    const apiKey = grab(all, 'apiKey');
     return { manga_list: [
-      card('1 KW ' + kw(home+detail+chapter), 'all'),
-      card('2 HOMEHOST ' + (hh[0]||'-'), hh.slice(0,3).join(' ')),
-      card('3 DETHOST ' + (dh[0]||'-'), dh.slice(0,3).join(' ')),
-      card('4 CHHOST ' + (ch[0]||'-'), ch.slice(0,3).join(' ')),
-      card('5 CHUNKS ' + (home.match(/_next\/static/g)||[]).length, 'home'),
-      card('6 RSC ' + (home.indexOf('self.__next_f')!==-1?'YES':'NO'), 'len=' + home.length)
+      card('1 PROJ ' + grab(all, 'projectId'), 'projectId'),
+      card('2 KEY ' + apiKey.slice(0, 18), 'len=' + apiKey.length),
+      card('3 AUTH ' + grab(all, 'authDomain'), 'authDomain'),
+      card('4 BUCKET ' + grab(all, 'storageBucket'), 'storageBucket'),
+      card('5 APPID ' + grab(all, 'appId').slice(0, 22), 'appId'),
+      card('6 SENDER ' + grab(all, 'messagingSenderId'), 'senderId')
     ]};
   },
   async getDetail(slug) {
