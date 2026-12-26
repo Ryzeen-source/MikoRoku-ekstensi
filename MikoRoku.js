@@ -1,7 +1,7 @@
 // ID: ext_mikoroku
-// NAME: MikoRoku DEBUG
+// NAME: MikoRoku DEBUG2
 // TYPE: comic
-// VERSION: 1.1.0-debug
+// VERSION: 1.2.0-debug
 // COLOR: #FF0000
 // ICON: https://mikoroku.top/favicon.ico
 // REFERER: https://mikoroku.top/
@@ -12,42 +12,43 @@ const headers = {
   'Referer': 'https://mikoroku.top/'
 };
 async function probe(url) {
-  try {
-    const r = await fetch(url, { headers });
-    const t = await r.text();
-    return { status: r.status, len: t.length, text: t };
-  } catch (e) { return { status: 'ERR ' + e.message, len: 0, text: '' }; }
+  const r = await fetch(url, { headers });
+  return await r.text();
 }
-function info(label, p) {
-  const title = (p.text.match(/<title[^>]*>([^<]+)/i) || [])[1] || '-';
-  const series = (p.text.match(/\/series\/[a-z0-9-]+/gi) || []).length;
-  const next = p.text.includes('__NEXT_DATA__') ? 'NEXT_DATA ' : '';
-  const nuxt = p.text.includes('__NUXT__') ? 'NUXT ' : '';
-  const fire = p.text.includes('firestore') ? 'FIRESTORE ' : '';
-  const api = (p.text.match(/\/api\/[a-z0-9/_-]+/gi) || []).slice(0,3).join(' ');
-  const scripts = (p.text.match(/src="([^"]+\.js[^"]*)"/gi) || []).slice(0,2).join(' ');
+function card(title, sub) {
   return {
     id: BASE + '/series/the-hero-wants-a-milf-as-a-reward',
-    title: label + ' | ' + p.status + ' | len=' + p.len + ' | seriesLinks=' + series,
+    title: title,
     cover_url: 'https://mikoroku.top/favicon.ico',
-    latest_chapter: (next + nuxt + fire + title).slice(0, 80),
-    rating: '-', views: (api + ' ' + scripts).slice(0, 120)
+    latest_chapter: sub,
+    rating: '-', views: '-'
   };
 }
+function uniq(arr) { return [...new Set(arr)]; }
+
 var KonmikExtension = {
   async getList(page, query, filters) {
     if (page > 1) return { manga_list: [] };
-    const urls = [
-      ['HOME', BASE + '/'],
-      ['SERIES', BASE + '/series/the-hero-wants-a-milf-as-a-reward'],
-      ['CHAPTER', BASE + '/manga/the-hero-wants-a-milf-as-a-reward/1'],
-      ['API-MANGA', BASE + '/api/manga'],
-      ['API-SERIES', BASE + '/api/series'],
-      ['SITEMAP', BASE + '/sitemap.xml']
-    ];
-    const out = [];
-    for (const [label, url] of urls) out.push(info(label, await probe(url)));
-    return { manga_list: out };
+    const home = await probe(BASE + '/');
+    const series = await probe(BASE + '/series/the-hero-wants-a-milf-as-a-reward');
+    const chapter = await probe(BASE + '/manga/the-hero-wants-a-milf-as-a-reward/1');
+
+    const homeSeries = uniq(home.match(/\/series\/[a-z0-9-]+/gi) || []);
+    const homeImgs = uniq(home.match(/https?:\/\/[^"'\s]+\.(?:jpe?g|png|webp)/gi) || []);
+    const chLinks = uniq(series.match(/\/manga\/[a-z0-9-]+\/[\d.]+/gi) || []);
+    const chImgs = uniq(chapter.match(/https?:\/\/[^"'\s]+\.(?:jpe?g|png|webp)/gi) || []);
+    const hasNext = home.includes('__NEXT_DATA__') ? 'NEXT' : home.includes('self.__next_f') ? 'NEXT-RSC' : 'NO-NEXT';
+    const firstImg = homeImgs[0] || '-';
+    const imgHost = firstImg.replace(/^https?:\/\//, '').split('/')[0];
+
+    return { manga_list: [
+      card('1 HOME series=' + homeSeries.length, homeSeries.slice(0,2).join(' ')),
+      card('2 HOME img=' + homeImgs.length, imgHost),
+      card('3 ' + hasNext, 'len=' + home.length),
+      card('4 DETAIL ch=' + chLinks.length, chLinks.slice(0,2).join(' ')),
+      card('5 CHAPTER img=' + chImgs.length, (chImgs[0] || '-').slice(0,60)),
+      card('6 DETAIL len=' + series.length, 'chapterLen=' + chapter.length)
+    ]};
   },
   async getDetail(slug) {
     return { title: 'DEBUG', cover_url: '', description: slug, author: '-', artist: '-', rating: '-', views: '-', genres: [], chapters: [] };
