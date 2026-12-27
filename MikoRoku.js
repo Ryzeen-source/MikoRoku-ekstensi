@@ -1,7 +1,7 @@
-// ID: ext_mikoroku_fix
+// ID: ext_mikoroku_v3
 // NAME: MikoRoku
 // TYPE: comic
-// VERSION: 2.1.2
+// VERSION: 3.0.0
 // COLOR: #7C3AED
 // ICON: https://mikoroku.top/favicon.ico
 // REFERER: https://mikoroku.top/
@@ -18,8 +18,10 @@ function fetchHtml(url) {
   });
 }
 function unesc(s) {
-  return (s || '').split('\\u002F').join('/').split('\\u0026').join('&')
-    .split('\\/').join('/').split('&amp;').join('&');
+  var out = (s || '');
+  try { out = decodeURIComponent(out); } catch (e) {}
+  return out.split('\\u002F').join('/').split('\\u0026').join('&')
+    .split('\\/').join('/').split('&amp;').join('&').split('%2F').join('/');
 }
 function clean(s) {
   return unesc(s || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
@@ -43,15 +45,33 @@ function uniq(arr) {
   }
   return out;
 }
-function debugSnips(html) {
-  var out = [], lower = html.toLowerCase(), idx = 0;
-  while (out.length < 6) {
-    idx = lower.indexOf('manga', idx);
-    if (idx === -1) break;
-    out.push(html.slice(Math.max(0, idx - 30), idx + 110));
-    idx += 5;
-  }
-  return out.join(' ||| ');
+function extractImages(html) {
+  var text = unesc(html);
+  var urls = text.match(/https?:\/\/[^"'\s<>\\]+/gi) || [];
+  var imgs = [];
+  urls.forEach(function(u) {
+    u = u.replace(/[),.;]+$/, '');
+    var low = u.toLowerCase();
+    var isImg = /\.(jpg|jpeg|png|webp|avif|gif)(\?|$)/.test(low)
+      || low.indexOf('weserv.nl') !== -1
+      || low.indexOf('/_next/image') !== -1
+      || low.indexOf('output=webp') !== -1
+      || low.indexOf('/uploads/') !== -1
+      || low.indexOf('/images/') !== -1;
+    var bad = low.indexOf('favicon') !== -1 || low.indexOf('logo') !== -1
+      || low.indexOf('.js') !== -1 || low.indexOf('.css') !== -1
+      || low.indexOf('mikoroku.top/series') !== -1
+      || low.indexOf('mikoroku.top/manga') !== -1;
+    if (isImg && !bad) imgs.push(abs(u));
+  });
+  return uniq(imgs);
+}
+function coverFrom(html) {
+  var og = html.match(/property="og:image"[^>]*content="([^"]+)"/i)
+    || html.match(/content="([^"]+)"[^>]*property="og:image"/i);
+  if (og) return abs(og[1]);
+  var imgs = extractImages(html);
+  return imgs.length ? imgs[0] : '';
 }
 
 var KonmikExtension = {
@@ -66,10 +86,15 @@ var KonmikExtension = {
       }
       var perPage = 24;
       var slice = slugs.slice((page - 1) * perPage, page * perPage);
-      return { manga_list: slice.map(function(slug) {
-        return { id: BASE + '/series/' + slug, title: titleFromSlug(slug),
+      var jobs = slice.map(function(slug) {
+        var item = { id: BASE + '/series/' + slug, title: titleFromSlug(slug),
           cover_url: '', latest_chapter: '', rating: '-', views: '-' };
-      })};
+        return fetchHtml(item.id).then(function(raw) {
+          item.cover_url = coverFrom(unesc(raw));
+          return item;
+        }).catch(function() { return item; });
+      });
+      return Promise.all(jobs).then(function(list) { return { manga_list: list }; });
     });
   },
   getDetail: function(slug) {
@@ -80,31 +105,39 @@ var KonmikExtension = {
       var seriesSlug = m ? m[1] : '';
       var t = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
       var title = t ? clean(t[1]) : titleFromSlug(seriesSlug);
-      var og = html.match(/property="og:image"[^>]*content="([^"]+)"/i);
-      var cover = og ? abs(og[1]) : '';
-      var chapterUrls = uniq(html.match(/\/manga\/[a-z0-9-]+\/[\d.]+/gi) || []);
-      var chapters = chapterUrls.map(function(u) {
-        var num = parseFloat(u.split('/').pop()) || 0;
-        return { id: BASE + u, title: 'Chapter ' + num, endpoint: BASE + u, date: '-', num: num };
-      }).filter(function(c) { return c.num > 0; })
-        .sort(function(a, b) { return a.num - b.num; });
-      var seen = {}, uniqCh = [];
-      chapters.forEach(function(c) {
-        if (!seen[c.num]) { seen[c.num] = 1; delete c.num; uniqCh.push(c); }
+      var d = html.match(/name="description"[^>]*content="([^"]+)"/i);
+
+      var nums = [];
+      var urls = html.match(/\/manga\/[a-z0-9-]+\/[\d.]+/gi) || [];
+      urls.forEach(function(u) { nums.push(parseFloat(u.split('/').pop())); });
+      if (!nums.length) {
+        var re = new RegExp(seriesSlug + '/([\\d.]+)', 'gi');
+        var mm;
+        while ((mm = re.exec(html)) !== null) nums.push(parseFloat(mm[1]));
+      }
+      if (!nums.length) {
+        var ch = html.match(/chapter[^0-9]{0,20}([\d.]+)/gi) || [];
+        ch.forEach(function(s) {
+          var n = parseFloat((s.match(/[\d.]+/) || [])[0]);
+          if (n) nums.push(n);
+        });
+      }
+      nums = uniq(nums.filter(function(n) { return n > 0 && n < 10000; }))
+        .sort(function(a, b) { return a - b; });
+      var chapters = nums.map(function(n) {
+        var u = BASE + '/manga/' + seriesSlug + '/' + n;
+        return { id: u, title: 'Chapter ' + n, endpoint: u, date: '-' };
       });
-      return { title: title, cover_url: cover,
-        description: debugSnips(html),
+
+      return { title: title, cover_url: coverFrom(html),
+        description: d ? clean(d[1]) : 'Tidak ada deskripsi.',
         author: '-', artist: '-', rating: '-', views: '-',
-        genres: [], chapters: uniqCh };
+        genres: [], chapters: chapters };
     });
   },
   getChapterImages: function(endpoint) {
     return fetchHtml(abs(endpoint)).then(function(raw) {
-      var html = unesc(raw);
-      var found = html.match(/https?:\/\/[^"'\s]+\.(?:jpg|jpeg|png|webp|avif)[^"'\s]*/gi) || [];
-      return uniq(found.map(abs)).filter(function(u) {
-        return u.indexOf('favicon') === -1 && u.indexOf('logo') === -1;
-      });
+      return extractImages(raw);
     });
   }
 };
