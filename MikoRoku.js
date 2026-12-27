@@ -69,7 +69,7 @@ function coverFrom(html) {
 function debugSnips(html) {
   var idx = html.toLowerCase().indexOf('initialmanga');
   if (idx === -1) return 'tidak ada initialManga len=' + html.length;
-  return html.slice(idx, idx + 900);
+    return html.slice(idx + 800, idx + 1800);
 }
 
 var KonmikExtension = {
