@@ -89,15 +89,10 @@ var KonmikExtension = {
         slugs = slugs.filter(function(s) { return s.indexOf(q) !== -1; });
       }
       var slice = slugs.slice((page - 1) * 24, page * 24);
-      var jobs = slice.map(function(slug) {
-        var item = { id: BASE + '/series/' + slug, title: titleFromSlug(slug),
+            return { manga_list: slice.map(function(slug) {
+        return { id: BASE + '/series/' + slug, title: titleFromSlug(slug),
           cover_url: '', latest_chapter: '', rating: '-', views: '-' };
-        return fetchHtml(item.id).then(function(raw) {
-          item.cover_url = coverFrom(unesc(raw));
-          return item;
-        }).catch(function() { return item; });
-      });
-      return Promise.all(jobs).then(function(list) { return { manga_list: list }; });
+      })};
     });
   },
   getDetail: function(slug) {
