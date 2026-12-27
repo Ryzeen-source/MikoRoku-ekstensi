@@ -24,9 +24,17 @@ async function fetchHtml(url) {
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return await res.text();
 }
+function unescapeJs(str = '') {
+  return String(str)
+    .replace(/\\u002F/gi, '/')
+    .replace(/\\\//g, '/')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#039;/g, "'");
+}
 function fullUrl(path) {
   if (!path) return '';
-  path = String(path).split('\\u002F').join('/').split('\\/').join('/');
+  path = unescapeJs(path).trim();
   if (path.startsWith('http')) return path;
   if (path.startsWith('//')) return 'https:' + path;
   return `${BASE}${path.startsWith('/') ? '' : '/'}${path}`;
@@ -40,8 +48,7 @@ function titleFromSlug(slug) {
 }
 function uniq(a) { return [...new Set(a)]; }
 function extractImages(html) {
-  const urls = html.split('\\u002F').join('/').split('\\/').join('/')
-    .match(/https?:\/\/[^"'\s<>\\]+/gi) || [];
+  const urls = unescapeJs(html).match(/https?:\/\/[^"'\s<>\\]+/gi) || [];
   return uniq(urls.map(u => u.replace(/[),.;]+$/, '')).filter(u => {
     const l = u.toLowerCase();
     return (/\.(jpg|jpeg|png|webp|avif|gif)(\?|$)/.test(l)
@@ -52,9 +59,96 @@ function extractImages(html) {
 function field(html, names) {
   for (const n of names) {
     const m = html.match(new RegExp(`"${n}"\\s*:\\s*"([^"]+)"`));
-    if (m) return m[1].split('\\u002F').join('/').split('\\/').join('/');
+    if (m) return unescapeJs(m[1]);
   }
   return '';
+}
+function extractBalancedJson(html, anchor) {
+  const lower = html.toLowerCase();
+  const pos = lower.indexOf(anchor.toLowerCase());
+  if (pos === -1) return null;
+
+  const start = html.indexOf('{', pos);
+  if (start === -1) return null;
+
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+
+  for (let i = start; i < html.length; i++) {
+    const ch = html[i];
+    if (escaped) { escaped = false; continue; }
+    if (ch === '\\') { escaped = true; continue; }
+    if (ch === '"') { inString = !inString; continue; }
+    if (inString) continue;
+
+    if (ch === '{') depth++;
+    else if (ch === '}') {
+      depth--;
+      if (depth === 0) {
+        try { return JSON.parse(html.slice(start, i + 1)); } catch (e) { return null; }
+      }
+    }
+  }
+  return null;
+}
+function unwrapNextImage(url) {
+  const clean = unescapeJs(url).trim();
+  const m = clean.match(/\/_next\/image\?[^"'\s]*url=([^&"'\s]+)/i);
+  if (!m) return clean;
+  try { return decodeURIComponent(m[1]); } catch (e) { return clean; }
+}
+function normalizeChapters(rawList = [], slug = '') {
+  const seen = new Set();
+  const out = [];
+  for (const ch of rawList) {
+    if (!ch) continue;
+    const rawEndpoint = ch.slug || ch.endpoint || ch.url || (ch.number != null ? `${slug}/${ch.number}` : '');
+    const endpoint = String(rawEndpoint).trim();
+    if (!endpoint || seen.has(endpoint)) continue;
+    seen.add(endpoint);
+
+    const title = ch.number != null
+      ? `Chapter ${ch.number}${ch.title ? ` - ${ch.title}` : ''}`
+      : (ch.title || 'Chapter');
+    const date = (ch.created_at && (ch.created_at.formatted || ch.created_at)) || ch.date || '-';
+
+    out.push({ id: endpoint, title, endpoint, date: String(date) });
+  }
+  return out;
+}
+function extractChapterImagesFromHtml(html) {
+  const cleaned = unescapeJs(html);
+  const found = [];
+
+  const arrMatches = cleaned.match(/"images"\s*:\s*\[[\s\S]*?\]/gi) || [];
+  for (const block of arrMatches) {
+    const urls = block.match(/https?:\/\/[^"'\s<>\\]+/gi) || [];
+    for (const u of urls) found.push(unwrapNextImage(u));
+  }
+  if (found.length) {
+    return uniq(found.map(u => fullUrl(u)).filter(u => !/(logo|icon|avatar|banner|favicon)/i.test(u)));
+  }
+
+  const readerMatch = cleaned.match(/<div[^>]+(?:id|class)=["'][^"']*(?:reader|chapter|pages|viewer)[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
+  const scope = readerMatch ? readerMatch[1] : cleaned;
+
+  const imgTags = scope.match(/<img[^>]+>/gi) || [];
+  for (const tag of imgTags) {
+    const attrMatch = tag.match(/(?:data-src|data-lazy-src|data-original|src)=["']([^"']+)["']/i);
+    if (!attrMatch) continue;
+    const url = fullUrl(unwrapNextImage(attrMatch[1]));
+    const lower = url.toLowerCase();
+    if (
+      url &&
+      (/\.(jpg|jpeg|png|webp|avif|gif)(\?|$)/.test(lower) || lower.includes('weserv.nl')) &&
+      !/(favicon|logo|avatar|icon|banner|ads|spinner)/i.test(lower)
+    ) {
+      found.push(url);
+    }
+  }
+
+  return uniq(found.length ? found : extractImages(cleaned));
 }
 
 var KonmikExtension = {
@@ -90,7 +184,7 @@ var KonmikExtension = {
     }
   },
 
-    async getDetail(id) {
+  async getDetail(id) {
     const slug = slugOf(id);
     try {
       const json = await apiFetch(`/api/comic/${encodeURIComponent(slug)}`);
@@ -109,11 +203,7 @@ var KonmikExtension = {
       };
     } catch (e) {
       const html = await fetchHtml(`${BASE}/series/${slug}`);
-
-      // Coba parse payload initialManga / manga object dari HTML
-      const parsedObj =
-        extractBalancedJson(html, 'initialManga') ||
-        extractBalancedJson(html, '"manga"');
+      const parsedObj = extractBalancedJson(html, 'initialManga') || extractBalancedJson(html, '"manga"');
 
       if (parsedObj && (parsedObj.title || parsedObj.slug)) {
         const data = parsedObj.data || parsedObj;
@@ -130,7 +220,6 @@ var KonmikExtension = {
         };
       }
 
-      // Fallback regex link chapter (mendukung angka & slug chapter)
       const linkMatches = [...html.matchAll(/href=["']([^"']*\/manga\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)];
       const seen = new Set();
       const chapters = [];
@@ -140,12 +229,7 @@ var KonmikExtension = {
         if (!cleanPath || seen.has(cleanPath)) continue;
         seen.add(cleanPath);
         const label = m[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-        chapters.push({
-          id: cleanPath,
-          title: label || cleanPath.split('/').pop() || 'Chapter',
-          endpoint: cleanPath,
-          date: '-'
-        });
+        chapters.push({ id: cleanPath, title: label || cleanPath.split('/').pop() || 'Chapter', endpoint: cleanPath, date: '-' });
       }
 
       return {
@@ -191,3 +275,4 @@ var KonmikExtension = {
 
     return extractChapterImagesFromHtml(await fetchHtml(raw));
   }
+};
