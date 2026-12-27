@@ -67,6 +67,10 @@ function coverFrom(html) {
   return imgs.length ? imgs[0] : '';
 }
 function debugSnips(html) {
+  var idx = html.toLowerCase().indexOf('initialmanga');
+  if (idx === -1) return 'tidak ada initialManga len=' + html.length;
+  return html.slice(idx, idx + 900);
+}
   var keys = ['initialChapters', 'seriesId', 'mangaId', 'slug'];
   var out = [], lower = html.toLowerCase();
   keys.forEach(function(k) {
