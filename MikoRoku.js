@@ -1,120 +1,146 @@
-// ID: ext_mikoroku_v312
+// ID: ext_mikoroku_v400
 // NAME: MikoRoku3
 // TYPE: comic
-// VERSION: 3.1.2
+// VERSION: 4.0.0
 // COLOR: #7C3AED
 // ICON: https://mikoroku.top/favicon.ico
 // REFERER: https://mikoroku.top/
 
-var BASE = 'https://mikoroku.top';
-var HEADERS = {
+const BASE = 'https://mikoroku.top';
+const defaultHeaders = {
   'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36',
-  'Referer': 'https://mikoroku.top/'
+  'Accept': 'application/json, text/plain, */*',
+  'Referer': `${BASE}/`,
+  'Origin': BASE
 };
-function fetchHtml(url) {
-  return fetch(url, { headers: HEADERS }).then(function(r) {
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    return r.text();
-  });
+
+async function apiFetch(path) {
+  const res = await fetch(`${BASE}${path}`, { headers: defaultHeaders });
+  if (!res.ok) throw new Error(`HTTP ${res.status} for ${path}`);
+  return await res.json();
 }
-function unesc(s) {
-  var out = (s || '');
-  try { out = decodeURIComponent(out); } catch (e) {}
-  return out.split('\\u002F').join('/').split('\\u0026').join('&')
-    .split('\\/').join('/').split('&amp;').join('&').split('%2F').join('/');
+async function fetchHtml(url) {
+  const res = await fetch(url, { headers: defaultHeaders });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return await res.text();
 }
-function clean(s) {
-  return unesc(s || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+function fullUrl(path) {
+  if (!path) return '';
+  path = String(path).split('\\u002F').join('/').split('\\/').join('/');
+  if (path.startsWith('http')) return path;
+  if (path.startsWith('//')) return 'https:' + path;
+  return `${BASE}${path.startsWith('/') ? '' : '/'}${path}`;
+}
+function slugOf(id) {
+  const m = String(id).match(/\/series\/([a-z0-9-]+)/i);
+  return m ? m[1] : String(id).replace(/^\/+|\/+$/g, '');
 }
 function titleFromSlug(slug) {
-  return slug.split('-').map(function(w) {
-    return w ? w.charAt(0).toUpperCase() + w.slice(1) : w;
-  }).join(' ');
+  return slug.split('-').map(w => w ? w[0].toUpperCase() + w.slice(1) : w).join(' ');
 }
-function abs(u) {
-  if (!u) return '';
-  u = unesc(u.trim());
-  if (u.indexOf('//') === 0) return 'https:' + u;
-  if (u.indexOf('http') === 0) return u;
-  return BASE + (u.charAt(0) === '/' ? u : '/' + u);
-}
-function uniq(arr) {
-  var out = [];
-  for (var i = 0; i < arr.length; i++) {
-    if (out.indexOf(arr[i]) === -1) out.push(arr[i]);
-  }
-  return out;
-}
+function uniq(a) { return [...new Set(a)]; }
 function extractImages(html) {
-  var urls = unesc(html).match(/https?:\/\/[^"'\s<>\\]+/gi) || [];
-  var imgs = [];
-  urls.forEach(function(u) {
-    u = u.replace(/[),.;]+$/, '');
-    var low = u.toLowerCase();
-    var isImg = /\.(jpg|jpeg|png|webp|avif|gif)(\?|$)/.test(low)
-      || low.indexOf('weserv.nl') !== -1 || low.indexOf('/_next/image') !== -1;
-    var bad = low.indexOf('favicon') !== -1 || low.indexOf('logo') !== -1
-      || low.indexOf('.js') !== -1 || low.indexOf('.css') !== -1;
-    if (isImg && !bad) imgs.push(abs(u));
-  });
-  return uniq(imgs);
+  const urls = html.split('\\u002F').join('/').split('\\/').join('/')
+    .match(/https?:\/\/[^"'\s<>\\]+/gi) || [];
+  return uniq(urls.map(u => u.replace(/[),.;]+$/, '')).filter(u => {
+    const l = u.toLowerCase();
+    return (/\.(jpg|jpeg|png|webp|avif|gif)(\?|$)/.test(l)
+      || l.includes('weserv.nl') || l.includes('/_next/image'))
+      && !l.includes('favicon') && !l.includes('logo');
+  }));
 }
-function coverFrom(html) {
-  var og = html.match(/property="og:image"[^>]*content="([^"]+)"/i)
-    || html.match(/content="([^"]+)"[^>]*property="og:image"/i);
-  if (og) return abs(og[1]);
-  var imgs = extractImages(html);
-  return imgs.length ? imgs[0] : '';
-}
-function debugSnips(html) {
-  var idx = html.toLowerCase().indexOf('initialmanga');
-  if (idx === -1) return 'tidak ada initialManga len=' + html.length;
-    return html.slice(idx + 800, idx + 1800);
+function field(html, names) {
+  for (const n of names) {
+    const m = html.match(new RegExp(`"${n}"\\s*:\\s*"([^"]+)"`));
+    if (m) return m[1].split('\\u002F').join('/').split('\\/').join('/');
+  }
+  return '';
 }
 
 var KonmikExtension = {
-  getList: function(page, query, filters) {
-    page = page || 1;
-    return fetchHtml(BASE + '/sitemap.xml').then(function(xml) {
-      var found = xml.match(/\/series\/[a-z0-9-]+/gi) || [];
-      var slugs = uniq(found.map(function(s) { return s.replace('/series/', ''); }));
+  async getList(page = 1, query = '', filters = {}) {
+    try {
+      const params = [`page=${page || 1}`];
+      if (query && query.trim()) params.push(`q=${encodeURIComponent(query.trim())}`);
+      if (filters && filters.sort) params.push(`order=${filters.sort}`);
+      const json = await apiFetch(`/api/contents?${params.join('&')}`);
+      const list = Array.isArray(json.data) ? json.data : [];
+      if (!list.length) throw new Error('api kosong');
+      return { manga_list: list.map(item => ({
+        id: item.slug || String(item.id),
+        title: item.title || 'Untitled',
+        cover_url: fullUrl(item.cover || item.thumbnail || item.image),
+        latest_chapter: item.lastChapters && item.lastChapters[0]
+          ? `Ch. ${item.lastChapters[0].number}` : '',
+        rating: item.rating ? String(item.rating) : '-',
+        views: item.total_views ? String(item.total_views) : '-'
+      }))};
+    } catch (e) {
+      const xml = await fetchHtml(`${BASE}/sitemap.xml`);
+      let slugs = uniq((xml.match(/\/series\/[a-z0-9-]+/gi) || [])
+        .map(s => s.replace('/series/', '')));
       if (query) {
-        var q = query.toLowerCase().replace(/\s+/g, '-');
-        slugs = slugs.filter(function(s) { return s.indexOf(q) !== -1; });
+        const q = query.toLowerCase().replace(/\s+/g, '-');
+        slugs = slugs.filter(s => s.includes(q));
       }
-      var slice = slugs.slice((page - 1) * 24, page * 24);
-      return { manga_list: slice.map(function(slug) {
-        return { id: BASE + '/series/' + slug, title: titleFromSlug(slug),
-          cover_url: '', latest_chapter: '', rating: '-', views: '-' };
-      })};
-    });
+      return { manga_list: slugs.slice((page - 1) * 24, page * 24).map(slug => ({
+        id: slug, title: titleFromSlug(slug), cover_url: '',
+        latest_chapter: '', rating: '-', views: '-'
+      }))};
+    }
   },
-  getDetail: function(slug) {
-    var url = abs(slug);
-    return fetchHtml(url).then(function(raw) {
-      var html = unesc(raw);
-      var m = url.match(/\/series\/([a-z0-9-]+)/i);
-      var seriesSlug = m ? m[1] : '';
-      var t = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
-      var title = t ? clean(t[1]) : titleFromSlug(seriesSlug);
-      var nums = [];
-      (html.match(/\/manga\/[a-z0-9-]+\/[\d.]+/gi) || []).forEach(function(u) {
-        nums.push(parseFloat(u.split('/').pop()));
-      });
-      nums = uniq(nums.filter(function(n) { return n > 0; })).sort(function(a, b) { return a - b; });
-      var chapters = nums.map(function(n) {
-        var u = BASE + '/manga/' + seriesSlug + '/' + n;
-        return { id: u, title: 'Chapter ' + n, endpoint: u, date: '-' };
-      });
-      return { title: title, cover_url: coverFrom(html),
-        description: debugSnips(html),
-        author: '-', artist: '-', rating: '-', views: '-',
-        genres: [], chapters: chapters };
-    });
+
+  async getDetail(id) {
+    const slug = slugOf(id);
+    try {
+      const json = await apiFetch(`/api/comic/${encodeURIComponent(slug)}`);
+      const data = json.data || {};
+      if (!data.title) throw new Error('api kosong');
+      return {
+        title: data.title,
+        cover_url: fullUrl(data.cover || data.thumbnail),
+        description: data.sinopsis || data.synopsis || data.description || '-',
+        author: data.author || '-', artist: data.artist || data.author || '-',
+        rating: data.rating ? String(data.rating) : '-',
+        views: data.total_views ? String(data.total_views) : '-',
+        genres: (data.genres || []).map(g => g.name || String(g)),
+        chapters: (data.chapters || []).map(ch => ({
+          id: ch.slug || String(ch.id),
+          title: ch.number ? `Chapter ${ch.number}` : (ch.title || 'Chapter'),
+          endpoint: ch.slug || String(ch.id),
+          date: (ch.created_at && ch.created_at.formatted) || '-'
+        }))
+      };
+    } catch (e) {
+      const html = await fetchHtml(`${BASE}/series/${slug}`);
+      const idx = html.toLowerCase().indexOf('initialmanga');
+            const debug = idx === -1 ? 'tidak ada initialManga' : html.slice(idx + 800, idx + 1800);
+      const nums = uniq((html.match(/\/manga\/[a-z0-9-]+\/[\d.]+/gi) || [])
+        .map(u => parseFloat(u.split('/').pop())).filter(n => n > 0))
+        .sort((a, b) => a - b);
+      return {
+        title: field(html, ['title']) || titleFromSlug(slug),
+        cover_url: fullUrl(field(html, ['cover', 'thumbnail', 'image', 'poster'])),
+        description: debug,
+        author: field(html, ['author']) || '-', artist: '-',
+        rating: '-', views: '-', genres: [],
+        chapters: nums.map(n => ({
+          id: `${slug}/${n}`, title: `Chapter ${n}`,
+          endpoint: `${BASE}/manga/${slug}/${n}`, date: '-'
+        }))
+      };
+    }
   },
-  getChapterImages: function(endpoint) {
-    return fetchHtml(abs(endpoint)).then(function(raw) {
-      return extractImages(raw);
-    });
+
+  async getChapterImages(endpoint) {
+    if (!String(endpoint).startsWith('http')) {
+      try {
+        const json = await apiFetch(`/api/v/${encodeURIComponent(endpoint)}`);
+        const images = (json.data && json.data.images) || [];
+        if (images.length) return images.map(fullUrl);
+      } catch (e) {}
+      endpoint = `${BASE}/manga/${endpoint}`;
+    }
+    return extractImages(await fetchHtml(endpoint));
   }
 };
