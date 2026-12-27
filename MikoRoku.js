@@ -1,7 +1,7 @@
-// ID: ext_mikoroku_v405
-// NAME: MikoRoku5
+// ID: ext_mikoroku_v406
+// NAME: MikoRoku4
 // TYPE: comic
-// VERSION: 4.0.4
+// VERSION: 4.0.6
 // COLOR: #7C3AED
 // ICON: https://mikoroku.top/favicon.ico
 // REFERER: https://mikoroku.top/
@@ -115,21 +115,13 @@ var KonmikExtension = {
     const data = extractBalanced(html, 'initialManga', '{') || {};
     const rawChapters = extractBalanced(html, 'initialChapters', '[') || [];
     const chapters = normalizeChapters(rawChapters, slug);
-    let debug = 'tidak ada chapter';
-    if (chapters.length) {
-      try {
-        const chHtml = await fetchHtml(`${BASE}/${chapters[0].endpoint}`);
-        const vars = uniq(chHtml.match(/initial[A-Za-z]+/g) || []).join(', ');
-        const idx = chHtml.indexOf('initialChapter');
-        debug = 'VARS: ' + vars + ' LEN: ' + chHtml.length
-          + ' IMGCOUNT: ' + extractImages(chHtml).length
-          + ' || ' + (idx === -1 ? chHtml.slice(0, 700) : chHtml.slice(idx, idx + 700));
-      } catch (e) { debug = 'ERR ' + e.message; }
-    }
+    const hrefs = uniq((unescapeJs(html).match(/href="([^"]+)"/g) || [])
+      .map(h => h.slice(6, -1))
+      .filter(h => h.includes(slug) || h.includes('chapter') || h.includes('read')));
     return {
       title: data.title || titleFromSlug(slug),
       cover_url: fullUrl(data.img || data.cover || data.thumbnail),
-      description: debug,
+      description: 'HREFS: ' + hrefs.slice(0, 25).join(' | '),
       author: data.author || '-', artist: data.artist || data.author || '-',
       rating: data.rating ? String(data.rating) : '-',
       views: data.views ? String(data.views) : '-',
@@ -141,8 +133,7 @@ var KonmikExtension = {
 
   async getChapterImages(endpoint) {
     const raw = unescapeJs(endpoint).trim().replace(/^\/+/, '');
-    const url = raw.startsWith('http') ? raw
-      : (raw.startsWith('manga/') ? `${BASE}/${raw}` : `${BASE}/manga/${raw}`);
+    const url = raw.startsWith('http') ? raw : `${BASE}/${raw}`;
     const html = await fetchHtml(url);
     for (const key of ['initialImages', 'images', 'pages', 'initialPages']) {
       const arr = extractBalanced(html, key, '[');
