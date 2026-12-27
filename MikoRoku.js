@@ -1,7 +1,7 @@
-// ID: ext_mikoroku_v401
+// ID: ext_mikoroku_v402
 // NAME: MikoRoku
 // TYPE: comic
-// VERSION: 4.0.1
+// VERSION: 4.0.2
 // COLOR: #7C3AED
 // ICON: https://mikoroku.top/favicon.ico
 // REFERER: https://mikoroku.top/
@@ -22,6 +22,9 @@ function unescapeJs(str) {
   return String(str || '').replace(/\\u002F/gi, '/').replace(/\\\//g, '/')
     .replace(/&amp;/g, '&').replace(/&quot;/g, '"');
 }
+function cleanText(s) {
+  return unescapeJs(s).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+}
 function fullUrl(path) {
   if (!path) return '';
   path = unescapeJs(path).trim();
@@ -37,7 +40,7 @@ function titleFromSlug(slug) {
   return slug.split('-').map(w => w ? w[0].toUpperCase() + w.slice(1) : w).join(' ');
 }
 function uniq(a) { return [...new Set(a)]; }
-function extractBalanced(html, key, open, close) {
+function extractBalanced(html, key, open) {
   const sources = [html, html.replace(/\\(["\\])/g, '$1')];
   for (const text of sources) {
     const re = new RegExp(`"?${key}"?\\s*[:=]\\s*\\${open}`, 'g');
@@ -113,15 +116,18 @@ var KonmikExtension = {
   async getDetail(id) {
     const slug = slugOf(id);
     const html = await fetchHtml(`${BASE}/series/${slug}`);
-    const data = extractBalanced(html, 'initialManga', '{', '}') || {};
-    const rawChapters = extractBalanced(html, 'initialChapters', '[', ']') || [];
+    const data = extractBalanced(html, 'initialManga', '{') || {};
+    const rawChapters = extractBalanced(html, 'initialChapters', '[') || [];
     const chapters = normalizeChapters(rawChapters, slug);
+    let description = cleanText(data.desc || data.description || '-');
+    if (!chapters.length) {
+      const idx = html.indexOf('initialChapters');
+      description = 'RAWCH: ' + (idx === -1 ? 'tidak ada' : html.slice(idx, idx + 900));
+    }
     return {
       title: data.title || titleFromSlug(slug),
       cover_url: fullUrl(data.img || data.cover || data.thumbnail),
-      description: chapters.length
-        ? (data.desc || data.description || '-')
-        : 'CH: ' + JSON.stringify(rawChapters[0] || null).slice(0, 800),
+      description: description,
       author: data.author || '-', artist: data.artist || data.author || '-',
       rating: data.rating ? String(data.rating) : '-',
       views: data.views ? String(data.views) : '-',
@@ -136,7 +142,7 @@ var KonmikExtension = {
     const url = raw.startsWith('http') ? raw
       : (raw.startsWith('manga/') ? `${BASE}/${raw}` : `${BASE}/manga/${raw}`);
     const html = await fetchHtml(url);
-    const chapter = extractBalanced(html, 'initialChapter', '{', '}');
+    const chapter = extractBalanced(html, 'initialChapter', '{');
     const images = chapter && (chapter.images || chapter.pages);
     if (Array.isArray(images) && images.length) {
       return uniq(images.map(u => fullUrl(typeof u === 'string' ? u : (u.url || u.src))));
