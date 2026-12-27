@@ -1,5 +1,5 @@
 // ID: ext_mikoroku_v400
-// NAME: MikoRoku3
+// NAME: MikoRoku
 // TYPE: comic
 // VERSION: 4.0.0
 // COLOR: #7C3AED
@@ -193,7 +193,8 @@ var KonmikExtension = {
       return {
         title: data.title,
         cover_url: fullUrl(data.cover || data.thumbnail || data.image),
-        description: data.sinopsis || data.synopsis || data.description || '-',
+        description: 'KEYS: ' + Object.keys(data).join(', ')
+    + ' || VARS: ' + uniq(html.match(/initial[A-Za-z]+/g) || []).join(', '),
         author: data.author || '-',
         artist: data.artist || data.author || '-',
         rating: data.rating ? String(data.rating) : '-',
