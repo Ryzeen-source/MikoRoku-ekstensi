@@ -63,30 +63,26 @@ function field(html, names) {
   }
   return '';
 }
-function extractBalancedJson(html, anchor) {
-  const lower = html.toLowerCase();
-  const pos = lower.indexOf(anchor.toLowerCase());
-  if (pos === -1) return null;
-
-  const start = html.indexOf('{', pos);
-  if (start === -1) return null;
-
-  let depth = 0;
-  let inString = false;
-  let escaped = false;
-
-  for (let i = start; i < html.length; i++) {
-    const ch = html[i];
-    if (escaped) { escaped = false; continue; }
-    if (ch === '\\') { escaped = true; continue; }
-    if (ch === '"') { inString = !inString; continue; }
-    if (inString) continue;
-
-    if (ch === '{') depth++;
-    else if (ch === '}') {
-      depth--;
-      if (depth === 0) {
-        try { return JSON.parse(html.slice(start, i + 1)); } catch (e) { return null; }
+function extractBalancedArray(html, key) {
+  const sources = [html, html.replace(/\\(["\\])/g, '$1')];
+  for (const text of sources) {
+    const re = new RegExp(`"?${key}"?\\s*[:=]\\s*\\[`, 'g');
+    let m;
+    while ((m = re.exec(text))) {
+      const start = m.index + m[0].length - 1;
+      let depth = 0, inStr = false, esc = false;
+      for (let i = start; i < text.length; i++) {
+        const c = text[i];
+        if (inStr) {
+          if (esc) esc = false;
+          else if (c === '\\') esc = true;
+          else if (c === '"') inStr = false;
+        } else if (c === '"') inStr = true;
+        else if (c === '[' || c === '{') depth++;
+        else if ((c === ']' || c === '}') && --depth === 0) {
+          try { return JSON.parse(text.slice(start, i + 1)); } catch (e) {}
+          break;
+        }
       }
     }
   }
