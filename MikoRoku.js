@@ -1,7 +1,7 @@
-// ID: ext_mikoroku_v403
+// ID: ext_mikoroku_v404
 // NAME: MikoRoku3
 // TYPE: comic
-// VERSION: 4.0.3
+// VERSION: 4.0.4
 // COLOR: #7C3AED
 // ICON: https://mikoroku.top/favicon.ico
 // REFERER: https://mikoroku.top/
@@ -69,21 +69,17 @@ function normalizeChapters(rawList, slug) {
   const seen = new Set(), out = [];
   for (const ch of (rawList || [])) {
     if (!ch) continue;
-    const number = ch.number != null ? ch.number
-      : (ch.chapter_number != null ? ch.chapter_number : ch.chapter);
-    let endpoint = unescapeJs(ch.url || ch.href || ch.endpoint || '');
+    const number = ch.num != null ? ch.num : ch.number;
+    let endpoint = unescapeJs(ch.url || ch.href || '');
     if (!endpoint && number != null) endpoint = `manga/${slug}/${number}`;
-    if (!endpoint && ch.slug) endpoint = String(ch.slug).includes('/')
-      ? ch.slug : `manga/${slug}/${ch.slug}`;
     endpoint = endpoint.replace(BASE, '').replace(/^\/+|\/+$/g, '');
     if (!endpoint || seen.has(endpoint)) continue;
     seen.add(endpoint);
     out.push({
       id: endpoint,
-      title: number != null ? `Chapter ${number}` : (ch.title || 'Chapter'),
+      title: ch.title || (number != null ? `Chapter ${number}` : 'Chapter'),
       endpoint: endpoint,
-      date: String((ch.created_at && (ch.created_at.formatted || ch.created_at))
-        || ch.date || ch.createdAt || '-')
+      date: String(ch.date || '-').slice(0, 10)
     });
   }
   return out;
@@ -119,10 +115,21 @@ var KonmikExtension = {
     const data = extractBalanced(html, 'initialManga', '{') || {};
     const rawChapters = extractBalanced(html, 'initialChapters', '[') || [];
     const chapters = normalizeChapters(rawChapters, slug);
+    let debug = 'tidak ada chapter';
+    if (chapters.length) {
+      try {
+        const chHtml = await fetchHtml(`${BASE}/${chapters[0].endpoint}`);
+        const vars = uniq(chHtml.match(/initial[A-Za-z]+/g) || []).join(', ');
+        const idx = chHtml.indexOf('initialChapter');
+        debug = 'VARS: ' + vars + ' LEN: ' + chHtml.length
+          + ' IMGCOUNT: ' + extractImages(chHtml).length
+          + ' || ' + (idx === -1 ? chHtml.slice(0, 700) : chHtml.slice(idx, idx + 700));
+      } catch (e) { debug = 'ERR ' + e.message; }
+    }
     return {
       title: data.title || titleFromSlug(slug),
       cover_url: fullUrl(data.img || data.cover || data.thumbnail),
-      description: 'CH0: ' + JSON.stringify(rawChapters[0] || null).slice(0, 900),
+      description: debug,
       author: data.author || '-', artist: data.artist || data.author || '-',
       rating: data.rating ? String(data.rating) : '-',
       views: data.views ? String(data.views) : '-',
@@ -144,11 +151,6 @@ var KonmikExtension = {
           typeof u === 'string' ? u : (u.url || u.src || u.image || ''))).filter(Boolean));
         if (imgs.length) return imgs;
       }
-    }
-    const chapter = extractBalanced(html, 'initialChapter', '{');
-    const images = chapter && (chapter.images || chapter.pages);
-    if (Array.isArray(images) && images.length) {
-      return uniq(images.map(u => fullUrl(typeof u === 'string' ? u : (u.url || u.src))));
     }
     return extractImages(html);
   }
