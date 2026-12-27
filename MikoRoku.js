@@ -90,57 +90,104 @@ var KonmikExtension = {
     }
   },
 
-  async getDetail(id) {
+    async getDetail(id) {
     const slug = slugOf(id);
     try {
       const json = await apiFetch(`/api/comic/${encodeURIComponent(slug)}`);
-      const data = json.data || {};
+      const data = json.data || json || {};
       if (!data.title) throw new Error('api kosong');
       return {
         title: data.title,
-        cover_url: fullUrl(data.cover || data.thumbnail),
+        cover_url: fullUrl(data.cover || data.thumbnail || data.image),
         description: data.sinopsis || data.synopsis || data.description || '-',
-        author: data.author || '-', artist: data.artist || data.author || '-',
+        author: data.author || '-',
+        artist: data.artist || data.author || '-',
         rating: data.rating ? String(data.rating) : '-',
         views: data.total_views ? String(data.total_views) : '-',
-        genres: (data.genres || []).map(g => g.name || String(g)),
-        chapters: (data.chapters || []).map(ch => ({
-          id: ch.slug || String(ch.id),
-          title: ch.number ? `Chapter ${ch.number}` : (ch.title || 'Chapter'),
-          endpoint: ch.slug || String(ch.id),
-          date: (ch.created_at && ch.created_at.formatted) || '-'
-        }))
+        genres: (data.genres || []).map(g => (g && g.name) || String(g)),
+        chapters: normalizeChapters(data.chapters || data.chapter_list || [], slug)
       };
     } catch (e) {
       const html = await fetchHtml(`${BASE}/series/${slug}`);
-      const idx = html.toLowerCase().indexOf('initialmanga');
-            const debug = idx === -1 ? 'tidak ada initialManga' : html.slice(idx + 800, idx + 1800);
-      const nums = uniq((html.match(/\/manga\/[a-z0-9-]+\/[\d.]+/gi) || [])
-        .map(u => parseFloat(u.split('/').pop())).filter(n => n > 0))
-        .sort((a, b) => a - b);
+
+      // Coba parse payload initialManga / manga object dari HTML
+      const parsedObj =
+        extractBalancedJson(html, 'initialManga') ||
+        extractBalancedJson(html, '"manga"');
+
+      if (parsedObj && (parsedObj.title || parsedObj.slug)) {
+        const data = parsedObj.data || parsedObj;
+        return {
+          title: data.title || field(html, ['title']) || titleFromSlug(slug),
+          cover_url: fullUrl(data.cover || data.thumbnail || data.image || field(html, ['cover', 'thumbnail', 'image', 'poster'])),
+          description: data.sinopsis || data.synopsis || data.description || field(html, ['sinopsis', 'synopsis', 'description']) || '-',
+          author: data.author || field(html, ['author']) || '-',
+          artist: data.artist || data.author || '-',
+          rating: data.rating ? String(data.rating) : '-',
+          views: data.total_views ? String(data.total_views) : '-',
+          genres: Array.isArray(data.genres) ? data.genres.map(g => (g && g.name) || String(g)) : [],
+          chapters: normalizeChapters(data.chapters || data.chapter_list || [], slug)
+        };
+      }
+
+      // Fallback regex link chapter (mendukung angka & slug chapter)
+      const linkMatches = [...html.matchAll(/href=["']([^"']*\/manga\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)];
+      const seen = new Set();
+      const chapters = [];
+      for (const m of linkMatches) {
+        const href = unescapeJs(m[1]).replace(BASE, '');
+        const cleanPath = href.replace(/^\/+|\/+$/g, '');
+        if (!cleanPath || seen.has(cleanPath)) continue;
+        seen.add(cleanPath);
+        const label = m[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+        chapters.push({
+          id: cleanPath,
+          title: label || cleanPath.split('/').pop() || 'Chapter',
+          endpoint: cleanPath,
+          date: '-'
+        });
+      }
+
       return {
         title: field(html, ['title']) || titleFromSlug(slug),
         cover_url: fullUrl(field(html, ['cover', 'thumbnail', 'image', 'poster'])),
-        description: debug,
-        author: field(html, ['author']) || '-', artist: '-',
-        rating: '-', views: '-', genres: [],
-        chapters: nums.map(n => ({
-          id: `${slug}/${n}`, title: `Chapter ${n}`,
-          endpoint: `${BASE}/manga/${slug}/${n}`, date: '-'
-        }))
+        description: unescapeJs(field(html, ['sinopsis', 'synopsis', 'description'])) || '-',
+        author: field(html, ['author']) || '-',
+        artist: '-',
+        rating: '-',
+        views: '-',
+        genres: [],
+        chapters
       };
     }
   },
 
   async getChapterImages(endpoint) {
-    if (!String(endpoint).startsWith('http')) {
-      try {
-        const json = await apiFetch(`/api/v/${encodeURIComponent(endpoint)}`);
-        const images = (json.data && json.data.images) || [];
-        if (images.length) return images.map(fullUrl);
-      } catch (e) {}
-      endpoint = `${BASE}/manga/${endpoint}`;
+    const raw = unescapeJs(endpoint).trim();
+
+    if (!raw.startsWith('http')) {
+      const cleanEndpoint = raw.replace(/^\/+/, '');
+      const candidates = [
+        `/api/v/${encodeURIComponent(cleanEndpoint)}`,
+        `/api/chapter/${encodeURIComponent(cleanEndpoint)}`
+      ];
+
+      for (const path of candidates) {
+        try {
+          const json = await apiFetch(path);
+          const data = json.data || json || {};
+          const images = data.images || data.pages || data.chapter_images || [];
+          if (Array.isArray(images) && images.length) {
+            return uniq(images.map(u => fullUrl(unwrapNextImage(u))));
+          }
+        } catch (e) {}
+      }
+
+      const pageUrl = cleanEndpoint.startsWith('manga/')
+        ? `${BASE}/${cleanEndpoint}`
+        : `${BASE}/manga/${cleanEndpoint}`;
+      return extractChapterImagesFromHtml(await fetchHtml(pageUrl));
     }
-    return extractImages(await fetchHtml(endpoint));
+
+    return extractChapterImagesFromHtml(await fetchHtml(raw));
   }
-};
