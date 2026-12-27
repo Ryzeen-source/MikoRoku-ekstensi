@@ -71,13 +71,6 @@ function debugSnips(html) {
   if (idx === -1) return 'tidak ada initialManga len=' + html.length;
   return html.slice(idx, idx + 900);
 }
-  var keys = ['initialChapters', 'seriesId', 'mangaId', 'slug'];
-  var out = [], lower = html.toLowerCase();
-  keys.forEach(function(k) {
-    var idx = lower.indexOf(k.toLowerCase());
-    if (idx !== -1) {
-      out.push(k + '>>' + html.slice(Math.max(0, idx - 250), idx + 50));
-    }
   });
   return out.join(' ||| ') || 'KOSONG len=' + html.length;
 }
