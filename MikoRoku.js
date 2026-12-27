@@ -1,7 +1,7 @@
-// ID: ext_mikoroku_v402
-// NAME: MikoRoku
+// ID: ext_mikoroku_v403
+// NAME: MikoRoku3
 // TYPE: comic
-// VERSION: 4.0.2
+// VERSION: 4.0.3
 // COLOR: #7C3AED
 // ICON: https://mikoroku.top/favicon.ico
 // REFERER: https://mikoroku.top/
@@ -15,7 +15,7 @@ const defaultHeaders = {
 };
 async function fetchHtml(url) {
   const res = await fetch(url, { headers: defaultHeaders });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status} ${url}`);
   return await res.text();
 }
 function unescapeJs(str) {
@@ -119,15 +119,10 @@ var KonmikExtension = {
     const data = extractBalanced(html, 'initialManga', '{') || {};
     const rawChapters = extractBalanced(html, 'initialChapters', '[') || [];
     const chapters = normalizeChapters(rawChapters, slug);
-    let description = cleanText(data.desc || data.description || '-');
-    if (!chapters.length) {
-      const idx = html.indexOf('initialChapters');
-      description = 'RAWCH: ' + (idx === -1 ? 'tidak ada' : html.slice(idx, idx + 900));
-    }
     return {
       title: data.title || titleFromSlug(slug),
       cover_url: fullUrl(data.img || data.cover || data.thumbnail),
-      description: description,
+      description: 'CH0: ' + JSON.stringify(rawChapters[0] || null).slice(0, 900),
       author: data.author || '-', artist: data.artist || data.author || '-',
       rating: data.rating ? String(data.rating) : '-',
       views: data.views ? String(data.views) : '-',
@@ -142,6 +137,14 @@ var KonmikExtension = {
     const url = raw.startsWith('http') ? raw
       : (raw.startsWith('manga/') ? `${BASE}/${raw}` : `${BASE}/manga/${raw}`);
     const html = await fetchHtml(url);
+    for (const key of ['initialImages', 'images', 'pages', 'initialPages']) {
+      const arr = extractBalanced(html, key, '[');
+      if (Array.isArray(arr) && arr.length) {
+        const imgs = uniq(arr.map(u => fullUrl(
+          typeof u === 'string' ? u : (u.url || u.src || u.image || ''))).filter(Boolean));
+        if (imgs.length) return imgs;
+      }
+    }
     const chapter = extractBalanced(html, 'initialChapter', '{');
     const images = chapter && (chapter.images || chapter.pages);
     if (Array.isArray(images) && images.length) {
