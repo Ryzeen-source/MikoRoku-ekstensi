@@ -1,7 +1,7 @@
-// ID: ext_mikoroku_v311
+// ID: ext_mikoroku_v312
 // NAME: MikoRoku3
 // TYPE: comic
-// VERSION: 3.1.1
+// VERSION: 3.1.2
 // COLOR: #7C3AED
 // ICON: https://mikoroku.top/favicon.ico
 // REFERER: https://mikoroku.top/
@@ -71,9 +71,6 @@ function debugSnips(html) {
   if (idx === -1) return 'tidak ada initialManga len=' + html.length;
   return html.slice(idx, idx + 900);
 }
-  });
-  return out.join(' ||| ') || 'KOSONG len=' + html.length;
-}
 
 var KonmikExtension = {
   getList: function(page, query, filters) {
@@ -86,7 +83,7 @@ var KonmikExtension = {
         slugs = slugs.filter(function(s) { return s.indexOf(q) !== -1; });
       }
       var slice = slugs.slice((page - 1) * 24, page * 24);
-            return { manga_list: slice.map(function(slug) {
+      return { manga_list: slice.map(function(slug) {
         return { id: BASE + '/series/' + slug, title: titleFromSlug(slug),
           cover_url: '', latest_chapter: '', rating: '-', views: '-' };
       })};
