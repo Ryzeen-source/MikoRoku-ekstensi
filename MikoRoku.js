@@ -211,7 +211,8 @@ var KonmikExtension = {
         return {
           title: data.title || field(html, ['title']) || titleFromSlug(slug),
           cover_url: fullUrl(data.cover || data.thumbnail || data.image || field(html, ['cover', 'thumbnail', 'image', 'poster'])),
-          description: data.sinopsis || data.synopsis || data.description || field(html, ['sinopsis', 'synopsis', 'description']) || '-',
+          description: 'KEYS: ' + Object.keys(data).join(', ')
+    + ' || VARS: ' + uniq(html.match(/initial[A-Za-z]+/g) || []).join(', '),
           author: data.author || field(html, ['author']) || '-',
           artist: data.artist || data.author || '-',
           rating: data.rating ? String(data.rating) : '-',
