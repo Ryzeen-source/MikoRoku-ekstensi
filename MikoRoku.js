@@ -70,14 +70,14 @@ function coverFrom(html) {
   return imgs.length ? imgs[0] : '';
 }
 function debugSnips(html) {
-  var keys = ['api/', 'firestore', 'chapter', 'images'];
+  var keys = ['initialChapters', 'seriesId', 'mangaId', 'slug'];
   var out = [], lower = html.toLowerCase();
   keys.forEach(function(k) {
     var idx = 0, count = 0;
     while (count < 3) {
       idx = lower.indexOf(k, idx);
       if (idx === -1) break;
-      out.push(k + '>>' + html.slice(Math.max(0, idx - 20), idx + 100));
+      out.push(k + '>>' + html.slice(Math.max(0, idx - 250), idx + 50));
       idx += k.length; count++;
     }
   });
